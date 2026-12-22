@@ -1,0 +1,106 @@
+export function buildOpenApiSpec(baseUrl: string) {
+  return {
+    openapi: '3.0.3',
+    info: {
+      title: 'VyaparMitra OMS API',
+      version: '1.1.0',
+      description:
+        'Unified REST API for VyaparMitra, a smart retail order management system - India-first localization (50 countries, INR/GST defaults), JWT auth with refresh token rotation, strict RBAC, shop isolation, atomic stock reservations, pick-and-pack fulfillment, dispatch tracking, returns, refunds, analytics, and SSE real-time updates.',
+    },
+    servers: [{ url: `${baseUrl}/api/v1`, description: 'Active API v1 server' }],
+    components: {
+      securitySchemes: {
+        bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+      },
+    },
+    security: [{ bearerAuth: [] }],
+    tags: [
+      { name: 'Auth', description: 'Registration, login, rotating refresh tokens, logout, sessions' },
+      { name: 'Catalog', description: 'Products, SKU variants, secure image uploads' },
+      { name: 'Inventory', description: 'Atomic stock adjustments, stock ledger, low-stock alerts' },
+      { name: 'Customers', description: 'Customer registry, saved addresses, order history' },
+      { name: 'Orders', description: 'Server-priced orders, idempotency keys, atomic reservations' },
+      { name: 'Fulfillment', description: 'Picking checklist, packing verification, dispatch & delivery proof' },
+      { name: 'Returns', description: 'Return requests, owner approvals, verified restocking, refunds' },
+      { name: 'Analytics', description: 'Dashboard KPIs, sales/fulfillment/product reports, CSV exports' },
+      { name: 'Admin', description: 'Team accounts, shop settings, notifications, audit logs' },
+    ],
+    paths: {
+      '/health': { get: { summary: 'Health check', security: [], tags: ['Admin'], responses: { '200': { description: 'OK' } } } },
+      '/config/countries': { get: { summary: 'Top 50 countries with currency, calling code, locale, date format, timezone, and region options (India first)', security: [], tags: ['Admin'], responses: { '200': { description: 'OK' } } } },
+      '/geo/pincode/{pin}': { get: { summary: 'Read-only Indian 6-digit PIN code lookup proxy', security: [], tags: ['Admin'], responses: { '200': { description: 'City, district, state when found' } } } },
+      '/auth/register': { post: { summary: 'Register shop owner and create isolated shop', security: [], tags: ['Auth'], responses: { '201': { description: 'Created' } } } },
+      '/auth/login': { post: { summary: 'Email & password sign in', security: [], tags: ['Auth'], responses: { '200': { description: 'Signed in' } } } },
+      '/auth/demo-login': { post: { summary: 'Development role sign in (when enabled)', security: [], tags: ['Auth'], responses: { '200': { description: 'Signed in' } } } },
+      '/auth/refresh': { post: { summary: 'Rotate refresh token and issue new access JWT', security: [], tags: ['Auth'], responses: { '200': { description: 'Refreshed' } } } },
+      '/auth/logout': { post: { summary: 'Revoke refresh token family', tags: ['Auth'], responses: { '200': { description: 'Logged out' } } } },
+      '/auth/me': { get: { summary: 'Current authenticated user and shop', tags: ['Auth'], responses: { '200': { description: 'OK' } } } },
+      '/users': {
+        get: { summary: 'List shop staff (owner)', tags: ['Admin'], responses: { '200': { description: 'OK' } } },
+        post: { summary: 'Create staff account (owner)', tags: ['Admin'], responses: { '201': { description: 'Created' } } },
+      },
+      '/shops/current': {
+        get: { summary: 'Get active shop settings', tags: ['Admin'], responses: { '200': { description: 'OK' } } },
+        patch: { summary: 'Update shop tax, discount caps, expiry rules (owner)', tags: ['Admin'], responses: { '200': { description: 'Updated' } } },
+      },
+      '/categories': { get: { summary: 'Hierarchical category and subcategory tree with attribute schemas', tags: ['Catalog'], responses: { '200': { description: 'OK' } } } },
+      '/products': {
+        get: { summary: 'List products with category/subcategory filters, pagination, and variant stock rollups', tags: ['Catalog'], responses: { '200': { description: 'OK' } } },
+        post: { summary: 'Create product with variants (owner)', tags: ['Catalog'], responses: { '201': { description: 'Created' } } },
+      },
+      '/admin/verify': { get: { summary: 'Run 13-point database integrity and stock ledger reconciliation check (owner)', tags: ['Admin'], responses: { '200': { description: 'Verification report' } } } },
+      '/admin/seed-reset': { post: { summary: 'Reset and deterministically reseed development database (dev only, owner)', tags: ['Admin'], responses: { '200': { description: 'Reseeded' } } } },
+      '/orders/{id}/returnable-items': { get: { summary: 'Compute remaining returnable quantities per line item', tags: ['Returns'], responses: { '200': { description: 'OK' } } } },
+      '/products/{id}': {
+        get: { summary: 'Product detail with variants', tags: ['Catalog'], responses: { '200': { description: 'OK' } } },
+        patch: { summary: 'Update or archive product (owner)', tags: ['Catalog'], responses: { '200': { description: 'Updated' } } },
+      },
+      '/products/upload-image': {
+        post: { summary: 'Upload validated product image (PNG/JPEG/WebP <= 2MB)', tags: ['Catalog'], responses: { '201': { description: 'Uploaded' } } },
+      },
+      '/variants': { post: { summary: 'Add SKU variant with unique SKU check (owner)', tags: ['Catalog'], responses: { '201': { description: 'Created' } } } },
+      '/variants/{id}': { patch: { summary: 'Update variant pricing/reorder/status (owner)', tags: ['Catalog'], responses: { '200': { description: 'Updated' } } } },
+      '/inventory/summary': { get: { summary: 'Inventory stock overview & low-stock alerts', tags: ['Inventory'], responses: { '200': { description: 'OK' } } } },
+      '/inventory/ledger': { get: { summary: 'Immutable stock movement history ledger', tags: ['Inventory'], responses: { '200': { description: 'OK' } } } },
+      '/inventory/adjust': { post: { summary: 'Atomic stock receipt/adjustment/damage entry (owner)', tags: ['Inventory'], responses: { '201': { description: 'Recorded' } } } },
+      '/customers': {
+        get: { summary: 'List & search customers with spend stats', tags: ['Customers'], responses: { '200': { description: 'OK' } } },
+        post: { summary: 'Register customer', tags: ['Customers'], responses: { '201': { description: 'Created' } } },
+      },
+      '/customers/{id}': {
+        get: { summary: 'Customer details and order history', tags: ['Customers'], responses: { '200': { description: 'OK' } } },
+        patch: { summary: 'Update customer profile/addresses', tags: ['Customers'], responses: { '200': { description: 'Updated' } } },
+      },
+      '/orders': {
+        get: { summary: 'List orders with filters & pagination', tags: ['Orders'], responses: { '200': { description: 'OK' } } },
+        post: { summary: 'Create order with server-side totals & idempotency key', tags: ['Orders'], responses: { '201': { description: 'Created' } } },
+      },
+      '/orders/{id}': { get: { summary: 'Full order record with fulfillment timeline', tags: ['Orders'], responses: { '200': { description: 'OK' } } } },
+      '/orders/{id}/confirm': { post: { summary: 'Atomically reserve all line items and confirm order', tags: ['Orders'], responses: { '200': { description: 'Confirmed & reserved' } } } },
+      '/orders/{id}/cancel': { post: { summary: 'Cancel order and release reservation / restore stock', tags: ['Orders'], responses: { '200': { description: 'Cancelled' } } } },
+      '/reservations': { get: { summary: 'List stock reservations', tags: ['Orders'], responses: { '200': { description: 'OK' } } } },
+      '/reservations/sweep-expired': { post: { summary: 'Release expired reservations atomically (owner)', tags: ['Orders'], responses: { '200': { description: 'Swept' } } } },
+      '/picking': { get: { summary: 'Picking queue', tags: ['Fulfillment'], responses: { '200': { description: 'OK' } } } },
+      '/picking/{taskId}': { patch: { summary: 'Update picked quantities and checklist', tags: ['Fulfillment'], responses: { '200': { description: 'Updated' } } } },
+      '/packing': { get: { summary: 'Packing queue', tags: ['Fulfillment'], responses: { '200': { description: 'OK' } } } },
+      '/packing/{taskId}': { patch: { summary: 'Confirm packing checklist & mark ready for dispatch', tags: ['Fulfillment'], responses: { '200': { description: 'Packed' } } } },
+      '/deliveries': { get: { summary: 'Dispatch & delivery tracking queue', tags: ['Fulfillment'], responses: { '200': { description: 'OK' } } } },
+      '/deliveries/{id}': { patch: { summary: 'Update dispatch/delivery status & proof', tags: ['Fulfillment'], responses: { '200': { description: 'Updated' } } } },
+      '/returns': {
+        get: { summary: 'List returns', tags: ['Returns'], responses: { '200': { description: 'OK' } } },
+        post: { summary: 'Create return request', tags: ['Returns'], responses: { '201': { description: 'Requested' } } },
+      },
+      '/returns/{id}/review': { post: { summary: 'Approve or reject return (owner)', tags: ['Returns'], responses: { '200': { description: 'Reviewed' } } } },
+      '/returns/{id}/receive': { post: { summary: 'Receive returned goods; restock only sellable items', tags: ['Returns'], responses: { '200': { description: 'Received' } } } },
+      '/refunds': {
+        get: { summary: 'List refund transactions', tags: ['Returns'], responses: { '200': { description: 'OK' } } },
+        post: { summary: 'Issue refund (duplicate protected, owner)', tags: ['Returns'], responses: { '201': { description: 'Refunded' } } },
+      },
+      '/dashboard': { get: { summary: 'Aggregated real-time KPIs & charts', tags: ['Analytics'], responses: { '200': { description: 'OK' } } } },
+      '/reports/{kind}': { get: { summary: 'Sales, fulfillment, or product performance report (JSON/CSV)', tags: ['Analytics'], responses: { '200': { description: 'OK' } } } },
+      '/notifications': { get: { summary: 'List shop notifications', tags: ['Admin'], responses: { '200': { description: 'OK' } } } },
+      '/audit-logs': { get: { summary: 'Filterable audit trail (owner)', tags: ['Admin'], responses: { '200': { description: 'OK' } } } },
+      '/events': { get: { summary: 'Real-time Server-Sent Events stream (shop-scoped)', tags: ['Admin'], responses: { '200': { description: 'text/event-stream' } } } },
+    },
+  };
+}
