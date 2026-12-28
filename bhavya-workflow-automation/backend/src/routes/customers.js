@@ -1,0 +1,9 @@
+const router=require("express").Router(); const {z}=require("zod"); const {Customer}=require("../models"); const {requireAuth}=require("../middleware/auth"); const {asyncHandler,pageOptions,sendList,audit}=require("../utils/helpers");
+router.use(requireAuth);
+const schema=z.object({name:z.string().min(1),phone:z.string().optional(),email:z.string().email().optional().or(z.literal("")),address:z.string().optional(),notes:z.string().optional()});
+router.get("/",asyncHandler(async(req,res)=>{const {page,limit,skip}=pageOptions(req.query);const f={shopId:req.shopId};if(req.query.search)f.$or=[{name:new RegExp(req.query.search,"i")},{phone:new RegExp(req.query.search,"i")}];const [data,total]=await Promise.all([Customer.find(f).sort({createdAt:-1}).skip(skip).limit(limit),Customer.countDocuments(f)]);sendList(res,data,total,page,limit);}));
+router.post("/",asyncHandler(async(req,res)=>{const c=await Customer.create({...schema.parse(req.body),shopId:req.shopId});await audit(req,"customer.created","customer",c._id);res.status(201).json({success:true,data:c});}));
+router.get("/:id",asyncHandler(async(req,res)=>{const c=await Customer.findOne({_id:req.params.id,shopId:req.shopId});if(!c)return res.status(404).json({success:false,message:"Customer not found"});res.json({success:true,data:c});}));
+router.patch("/:id",asyncHandler(async(req,res)=>{const c=await Customer.findOneAndUpdate({_id:req.params.id,shopId:req.shopId},{$set:schema.partial().parse(req.body)},{new:true,runValidators:true});if(!c)return res.status(404).json({success:false,message:"Customer not found"});res.json({success:true,data:c});}));
+router.delete("/:id",asyncHandler(async(req,res)=>{const c=await Customer.findOneAndDelete({_id:req.params.id,shopId:req.shopId});if(!c)return res.status(404).json({success:false,message:"Customer not found"});res.json({success:true,message:"Customer deleted"});}));
+module.exports=router;
