@@ -1,0 +1,584 @@
+VYAPAR MITRA - SMART RETAIL ORDER MANAGEMENT APP
+FULL CODEBASE AUDIT REPORT
+
+Audit scope
+-----------
+Read-only source and configuration inspection. No files were changed, packages
+installed, database accessed, application started, or tests run during the audit.
+Findings are verified from source and documentation; runtime behavior was not
+independently exercised.
+
+
+A. EXISTING ARCHITECTURE
+------------------------
+
+Project layout:
+
+- Root-level Next.js app: app/ and public/.
+- A second Next.js app: frontend/app/ and frontend/public/.
+- Express/MongoDB API: backend/.
+
+The root app tree and frontend/ app tree are duplicates: their pages, public
+assets, and Next.js configuration files were verified byte-for-byte identical.
+The root package.json and package-lock.json also match frontend/package.json
+and frontend/package-lock.json.
+
+Intended communication:
+
+1. A Next.js page calls the Express REST API under /api/v1.
+2. backend/src/server.js mounts routes, middleware, health check, and error
+   handlers.
+3. Express route handlers use Mongoose models defined in
+   backend/src/models/index.js.
+4. Protected routes use JWT authentication and derive the tenant/shop scope
+   from the authenticated user.
+
+MongoDB connection is implemented by connectDB() in backend/src/config/db.js.
+The API exposes GET /health and versioned REST routes under /api/v1.
+
+The intended frontend API base URL is
+NEXT_PUBLIC_API_URL=http://localhost:5000/api/v1, documented in
+frontend/.env.local.example. However, inspected frontend pages make no API
+requests and no shared API client or frontend authentication flow is present.
+
+Project configuration and documentation:
+
+- Root package.json and package-lock.json are duplicates of the frontend
+  manifests and describe a Next.js frontend.
+- backend/package.json describes a Node.js 20+ Express API and defines
+  "test": "node --test".
+- backend/.env.example documents MongoDB, JWT, CORS, port, and low-stock
+  configuration variable names. Secret values were not inspected or disclosed.
+- INTEGRATION.md documents intended frontend/API mappings.
+- README.md and frontend/README.md are generic Next.js scaffold documentation.
+  Root README.md refers to app/page.tsx, but the actual dashboard is page.js.
+
+
+B. FRONTEND AUDIT
+-----------------
+
+All of the following pages exist in both app/ and frontend/app/ as identical
+copies.
+
+Dashboard - frontend/app/page.js
+
+- Home() renders hardcoded revenue, order/product counts, weekly chart,
+  inventory examples, and repeat-order examples.
+- MetricCard() is defined inline.
+- “AI Assistant” and “System Active” are labels only; they do not trigger
+  automation.
+- The chart is explicitly described as illustrative.
+
+Low-stock page - frontend/app/low-stock/page.js
+
+- LowStockPage() uses a local initialProducts array and React state.
+- restockProduct() adds ten to local page state only; it does not call the API.
+- The page says inventory alerts and restocking will be connected later.
+
+Repeat-orders page - frontend/app/repeat-orders/page.js
+
+- RepeatOrdersPage() uses a local initialCustomers array.
+- createRepeatOrder() updates local state and displays a success message; it
+  does not create an order through the API.
+- The page says customer records and predictions are sample data.
+
+Sales analytics - frontend/app/sales-analytics/page.js
+
+- SalesAnalytics() uses hardcoded period totals, growth figures, chart values,
+  and top products.
+- The chart is labeled illustrative; the page says values will be connected to
+  the backend later.
+
+Reports - frontend/app/reports/page.js
+
+- ReportsPage() uses hardcoded reportData.
+- downloadCSV() exports those local records; it does not request a backend
+  report.
+- The page labels the displayed records as samples.
+
+Frontend integration and configuration:
+
+- No inspected frontend page contains fetch or axios requests, uses
+  NEXT_PUBLIC_API_URL, or handles bearer tokens.
+- No login page or route protection appears in the inspected frontend tree.
+- There is no shared API client or separate component directory in the listed
+  frontend files.
+- frontend/package.json lists Next.js, React, Tailwind, ESLint, and TypeScript.
+  No charting, notification, or workflow dependency is listed.
+- frontend/app/layout.tsx still uses generic “Create Next App” metadata.
+
+Duplicate root/frontend files verified:
+
+- app/page.js; app/low-stock/page.js; app/repeat-orders/page.js;
+  app/reports/page.js; app/sales-analytics/page.js; app/layout.tsx;
+  app/globals.css.
+- public/file.svg; public/globe.svg; public/next.svg; public/vercel.svg;
+  public/window.svg.
+- next.config.ts; tsconfig.json; eslint.config.mjs; next-env.d.ts.
+- package.json and package-lock.json.
+
+The two Next.js trees are identical copies. The audit did not assume which one
+the team intends to be canonical.
+
+
+C. BACKEND AUDIT
+----------------
+
+Models in backend/src/models/index.js:
+
+- User: name, email, password hash, role, shop name, active status, refresh
+  token hash.
+- Product: shop scope, SKU, price/cost, stock, reserved quantity,
+  lowStockThreshold, active status. SKU is unique per shop.
+- Customer: shop-scoped name and optional contact/address/notes.
+- Order: shop scope, order number, customer, item snapshots, totals, paid
+  amount, payment status, notes, and order status.
+- Payment: shop/order, method, amount, optional idempotency key, recording
+  user. A unique sparse index exists for shop plus idempotency key.
+- RepeatOrderTemplate: customer, items, cadence, enabled flag, nextRunAt.
+- AuditLog: shop, actor, action, entity type/ID, details.
+
+Middleware, helpers, and database:
+
+- backend/src/middleware/auth.js:
+  requireAuth() verifies a bearer access token, loads the active user, and sets
+  req.user and req.shopId. allowRoles() checks whether the role is permitted.
+- backend/src/utils/helpers.js:
+  asyncHandler() forwards rejected async handlers to Express error handling.
+  pageOptions() computes pagination.
+  audit() writes an AuditLog.
+  sendList() formats paginated list responses.
+- backend/src/config/db.js:
+  connectDB() requires MONGODB_URI and connects with Mongoose.
+
+Route mounts in backend/src/server.js:
+
+- GET /health
+- /api/v1/auth -> backend/src/routes/auth.js
+- /api/v1/products -> backend/src/routes/products.js
+- /api/v1/customers -> backend/src/routes/customers.js
+- /api/v1/orders -> backend/src/routes/orders.js
+- /api/v1/analytics -> backend/src/routes/analytics.js
+- /api/v1/reports -> the same analytics router
+- /api/v1/repeat-orders -> backend/src/routes/repeatOrders.js
+
+Authentication endpoints (backend/src/routes/auth.js):
+
+- POST /api/v1/auth/register
+- POST /api/v1/auth/login
+- POST /api/v1/auth/refresh
+- POST /api/v1/auth/logout
+- GET /api/v1/auth/me
+- PATCH /api/v1/auth/change-password
+
+The tokens() helper creates access and refresh JWTs; hash() hashes the stored
+refresh token. Route handlers implement password hashing and token checks.
+
+Product and inventory endpoints (backend/src/routes/products.js):
+
+- GET /api/v1/products
+- GET /api/v1/products/:id
+- POST /api/v1/products
+- PATCH /api/v1/products/:id
+- DELETE /api/v1/products/:id (archives a product)
+- POST /api/v1/products/:id/adjust-stock
+- GET /api/v1/products/inventory/low-stock
+
+The low-stock query uses stock - reserved <= lowStockThreshold.
+
+Customer endpoints (backend/src/routes/customers.js):
+
+- GET /api/v1/customers
+- POST /api/v1/customers
+- GET /api/v1/customers/:id
+- PATCH /api/v1/customers/:id
+- DELETE /api/v1/customers/:id
+
+Order and payment endpoints (backend/src/routes/orders.js):
+
+- GET /api/v1/orders
+- POST /api/v1/orders
+- GET /api/v1/orders/:id
+- PATCH /api/v1/orders/:id
+- PATCH /api/v1/orders/:id/status
+- POST /api/v1/orders/:id/payments
+- POST /api/v1/orders/:id/returns
+
+Analytics and reports (backend/src/routes/analytics.js):
+
+- GET /api/v1/analytics/dashboard
+- GET /api/v1/analytics/sales?period=daily|weekly|monthly
+- GET /api/v1/reports?period=daily|weekly|monthly
+
+Repeat-order endpoints (backend/src/routes/repeatOrders.js):
+
+- GET /api/v1/repeat-orders
+- POST /api/v1/repeat-orders
+- POST /api/v1/repeat-orders/:id/create-order
+
+Route handlers contain HTTP validation, database operations, and business
+logic inline. The inspected backend has config, middleware, models, routes, and
+utils folders, but no separate service/controller/worker/queue/scheduler.
+
+backend/src/server.js configures Helmet, CORS using FRONTEND_ORIGIN, JSON body
+parsing, Morgan logging, rate limiting, a 404 handler, and an error handler for
+Zod validation errors, Mongo duplicate-key errors, and general errors.
+
+
+D. AI AUTOMATION RESPONSIBILITIES
+---------------------------------
+
+1. Automated order processing - NOT IMPLEMENTED AS AUTOMATION
+
+POST /api/v1/orders creates a pending order synchronously in
+backend/src/routes/orders.js. A repeat-order template can also produce a
+pending order when explicitly requested via
+backend/src/routes/repeatOrders.js. There is no background order-processing
+workflow or worker.
+
+2. Automatic order status updates - PARTIALLY IMPLEMENTED
+
+PATCH /api/v1/orders/:id/status checks an allowed transition map in
+backend/src/routes/orders.js. A staff/API request drives each status change;
+there is no event-based status automation.
+
+3. Customer notifications - NOT IMPLEMENTED
+
+No notification service, provider integration, message template, delivery
+record, or notification endpoint exists in the inspected backend.
+
+4. Intelligent stock monitoring - PARTIALLY IMPLEMENTED
+
+GET /api/v1/products/inventory/low-stock and dashboard counts query stock
+against thresholds in backend/src/routes/products.js and
+backend/src/routes/analytics.js. There is no continuous monitor, prediction
+logic, or notification trigger.
+
+5. Low-stock alerts - IMPLEMENTED BUT NOT INTEGRATED
+
+The backend has a threshold-based list endpoint. The frontend page
+frontend/app/low-stock/page.js uses sample data and local state; it neither
+calls the API nor persists/deduplicates alert records.
+
+6. Automated workflow execution - NOT IMPLEMENTED
+
+There is no event-driven worker, workflow engine, queue, or scheduled runner.
+RepeatOrderTemplate.nextRunAt is a stored field, not evidence of a scheduled
+job: no inspected code reads it to execute an order.
+
+7. Workflow event tracking and error handling - PARTIALLY IMPLEMENTED
+
+audit() writes AuditLog records for selected operations in
+backend/src/utils/helpers.js. Express handles HTTP errors in
+backend/src/server.js. There is no per-workflow execution state, retry history,
+dead-letter handling, or replay path.
+
+No AI model or AI service was found. “AI Assistant” and reorder-prediction
+labels in the frontend are static UI data. Threshold checks and order
+transition rules are rule-based. A future periodic inventory scan would be
+scheduled automation; a worker reacting to persisted order events would be
+event-driven automation. AI recommendations, if later added, should remain
+advisory and must not directly change stock or confirm orders.
+
+
+E. INTEGRATION ISSUES AND BUSINESS-RULE FINDINGS
+------------------------------------------------
+
+Duplicate project copies:
+
+Root-level app/, public/, and frontend config files are exact copies of their
+frontend/ counterparts. Root and frontend package manifests and lockfiles are
+identical. This leaves uncertainty about which Next.js project is canonical.
+The audit did not remove or select either copy.
+
+API mismatches and integration gaps:
+
+- Frontend pages use demo data and have no API calls or auth handling, despite
+  endpoint mappings in INTEGRATION.md.
+- backend/README.md documents GET /reports/reports?period=... . The actual
+  mounted endpoint is GET /api/v1/reports?period=... . There is no
+  /api/v1/reports/reports handler.
+- The low-stock UI’s “+ Add 10” changes local state, while the backend stock
+  adjustment endpoint requires a quantity and reason.
+- The repeat-order UI represents customer purchase history and predicted dates;
+  the backend stores templates and does not calculate the displayed history or
+  predictions.
+- Root README.md is scaffold documentation and refers to app/page.tsx, while
+  the inspected dashboard is page.js.
+
+Business rules:
+
+- Orders exceeding stock: POST /api/v1/orders checks stock - reserved before
+  order creation but does not reserve stock. Confirmation checks availability
+  again. Duplicate product lines are checked individually rather than as an
+  aggregate, so the per-line check can undercount total requested quantity.
+- Reservation: Confirmation reads product stock and then increments reserved.
+  Those operations are not atomic and no transaction is used; concurrent
+  confirmations can race.
+- Dispatch: Dispatch checks stock/reserved and then decrements both. Reads and
+  multi-product updates are not transaction-protected; races or partial updates
+  are possible.
+- Cancellation/restoration: Cancellation from confirmed, processing, or packed
+  releases reservations. Cancellation is also allowed from delivery_failed,
+  which follows dispatch; that cancellation path does not restore deducted
+  stock.
+- Duplicate order submissions: Order creation has no idempotency key.
+  Repeat-order creation has no idempotency protection.
+- Payment idempotency: Payment requests accept an optional Idempotency-Key and
+  Payment has a unique sparse index. The lookup is by shop and key, not order;
+  reusing a key for a different order may return the earlier payment. Lookup,
+  payment creation, and order balance update are not atomic under concurrency.
+- Invalid transitions: The transition map rejects unsupported transitions,
+  but the order read and save are not an atomic compare-and-set. Concurrent
+  status updates can race.
+- Stock adjustments: POST /api/v1/products/:id/adjust-stock prevents stock
+  becoming negative, but does not prevent stock falling below reserved.
+  PATCH /api/v1/products/:id accepts stock and can bypass the adjustment
+  endpoint’s check.
+- Returns: POST /api/v1/orders/:id/returns accepts only delivered orders and
+  immediately adds returned quantities to stock. It does not create a separate
+  return record or approval step. It checks each submitted quantity against
+  original ordered quantity, not prior returns; repeated returns or duplicate
+  lines can over-return. Order return status uses only the current request.
+  Refunds are not automatically recorded.
+- Duplicate low-stock alerts: No persisted alerts or deduplication mechanism
+  exists; the endpoint returns products currently matching the threshold.
+- Failure recovery: There is no workflow worker, retry, or automation recovery
+  path. audit() is awaited after some business writes; an audit failure after a
+  business mutation can result in an error response despite the mutation
+  already having committed.
+- Customer notification failure: There is no notification sender, so delivery
+  failure handling is not implemented.
+
+
+F. RECOMMENDED ARCHITECTURE
+---------------------------
+
+Keep Next.js, Express, MongoDB, Mongoose, and REST. Do not introduce a
+different stack or AI model merely to automate rule-based operations.
+
+1. Harden stock and order operations first. Extract lifecycle and inventory
+   rules from route handlers into backend services. Use atomic conditional
+   updates or MongoDB transactions for reservation, dispatch, cancellation,
+   and returns. Transactions require an appropriate MongoDB replica-set
+   deployment.
+2. Use a transactional outbox. Persist business mutations and their events in
+   the same transaction. A worker claims pending events, processes them
+   idempotently, records attempts/results, and retries transient failures.
+3. Track notification outcomes separately. Notifications should be downstream
+   workflow actions, not proof that an order state change succeeded.
+4. Deduplicate low-stock alerts. Evaluate available stock and persist alert
+   state so repeated scans do not repeatedly notify for the same condition.
+5. Integrate the frontend only after choosing the canonical Next.js tree and
+   agreeing on authentication/API contracts.
+6. Keep AI advisory. Consider recommendations only after reliable order
+   history exists; any action must still pass normal stock and order
+   validation.
+
+
+G. FILE-LEVEL IMPLEMENTATION PLAN
+---------------------------------
+
+No implementation was performed. These paths are recommendations for a
+separately approved future implementation.
+
+Existing files to reuse or update:
+
+- backend/src/routes/orders.js: keep HTTP validation/responses; delegate order
+  lifecycle, payment, and return operations to services.
+- backend/src/routes/products.js: reuse inventory endpoints and low-stock
+  query; delegate stock mutations to an inventory service.
+- backend/src/routes/repeatOrders.js: reuse template APIs; delegate order
+  creation to the order service.
+- backend/src/models/index.js: existing model-definition location; extend
+  only after approved schema changes for workflow events, returns, or
+  notification attempts.
+- backend/src/server.js: later wire worker startup/shutdown and any agreed
+  routes.
+- backend/src/utils/helpers.js: reuse async, audit, pagination, and response
+  helpers; make event recording transaction-safe where required.
+- frontend/app/page.js: replace dashboard samples with API data after choosing
+  the canonical frontend and agreeing on authentication.
+- frontend/app/low-stock/page.js: connect low-stock listing and stock
+  adjustment to the backend; remove local-only sample behavior.
+- frontend/app/repeat-orders/page.js: connect to repeat-order endpoints and do
+  not present sample predictions as backend results.
+- frontend/app/sales-analytics/page.js: use GET /api/v1/analytics/sales after
+  mapping backend aggregation fields to the UI.
+- frontend/app/reports/page.js: use the actual reports endpoint and generate
+  CSV from returned data.
+- INTEGRATION.md and backend/README.md: align documented routes and response
+  contracts, especially the report endpoint.
+
+Proposed new files:
+
+- backend/src/services/orderService.js: order lifecycle orchestration,
+  transition checks, and idempotent order operations.
+- backend/src/services/inventoryService.js: shared reservation, dispatch,
+  stock adjustment, and return inventory logic.
+- backend/src/services/workflowService.js: event creation/dispatch,
+  idempotency, retries, and execution state.
+- backend/src/services/notificationService.js: provider-independent
+  notification dispatch and outcome handling.
+- backend/src/workers/workflowWorker.js: durable event processing and
+  scheduled stock scans.
+- frontend/lib/api.js: shared REST client after API URL, token storage, and
+  refresh behavior are agreed.
+- backend/test/ test files: focused API/service tests using the existing
+  node --test script and an appropriate test database.
+
+
+H. TESTING STRATEGY
+-------------------
+
+Order and inventory:
+
+- Reject insufficient stock.
+- Aggregate duplicate product lines and reject a combined quantity exceeding
+  available stock.
+- Verify creation, confirmation reservations, dispatch deductions, and
+  cancellation releases.
+- Verify allowed/disallowed transitions, including cancellation from each
+  status.
+- Verify stock adjustment cannot undercut reservations.
+- Verify a failed multi-item operation leaves all items unchanged.
+
+Idempotency and concurrency:
+
+- Repeat order, payment, and workflow requests; assert one business effect.
+- Reuse a key for a different order; verify it cannot silently return an
+  unrelated payment.
+- Simulate timeout after commit followed by retry.
+- Run simultaneous confirmations competing for the last units; assert no
+  overselling or negative available stock.
+- Run concurrent dispatches, adjustments, and payments; assert stock and
+  balances remain valid.
+
+Returns and refunds:
+
+- Reject returns for undelivered orders.
+- Reject quantities beyond original and cumulative returned amounts.
+- Test repeated partial returns and duplicate product lines.
+- Verify stock is restored once and status reflects cumulative returns.
+- Verify refund accounting against recorded payments.
+
+Workflow and notification failure scenarios:
+
+- Deliver duplicate events.
+- Restart a worker while an event is processing.
+- Simulate transient/permanent failure, retry exhaustion, and manual replay.
+- Verify event/business-write atomicity.
+- Fail the notification provider; verify order state remains correct and
+  delivery attempts are recorded.
+- Run repeated low-stock scans; verify deduplication, recovery after stock
+  rises, and re-alert behavior after another threshold crossing.
+
+Frontend/API integration:
+
+- Test authentication failures, expired tokens, API errors, loading/empty
+  states, pagination, and response-field mapping.
+- Verify each page uses the intended endpoint.
+- Verify API failures are not presented as successful order or stock changes.
+- Keep AI recommendations advisory; assert recommendations cannot directly
+  change stock or confirm orders.
+
+
+I. IMPLEMENTATION PHASES
+------------------------
+
+Phase 0 - Agree on integration boundaries
+
+Objective/files: Select root app/ or frontend/ as canonical. Agree on order,
+stock, return, auth, and notification rules. Review INTEGRATION.md and
+backend/README.md.
+
+Expected outcome/tests: One frontend source of truth and a stable API/business
+contract. No code changes are required in this phase.
+
+Dependencies: Shubhra (frontend), Harsha (backend/database), Bhavya
+(automation scope), Haripriya (test expectations).
+
+Phase 1 - Harden order and inventory operations
+
+Objective/files: Refactor backend/src/routes/orders.js,
+backend/src/routes/products.js, and backend/src/routes/repeatOrders.js to use
+the proposed order/inventory services.
+
+Expected outcome/tests: Atomic stock/order invariants, validated transitions,
+return accounting, idempotency. Test lifecycle, duplicate requests, and
+concurrent stock updates.
+
+Dependencies: Harsha must agree on database transaction support and business
+rules.
+
+Phase 2 - Add durable workflow execution
+
+Objective/files: Add an approved workflow schema in
+backend/src/models/index.js, workflow service, worker, and lifecycle wiring in
+backend/src/server.js.
+
+Expected outcome/tests: Persisted events with deduplication, execution state,
+retry, and recovery. Test duplicate delivery, worker restart, transient
+failure, and replay.
+
+Dependencies: Harsha for schema/deployment; Haripriya for failure-injection
+tests.
+
+Phase 3 - Add notifications and stock alerts
+
+Objective/files: Add the notification service and scheduled stock scan; use
+backend/src/routes/products.js as the existing threshold reference.
+
+Expected outcome/tests: Deduplicated low-stock alerts and recorded notification
+outcomes. Test repeated scans, threshold recovery, and provider failure.
+
+Dependencies: Select provider/channel, contact policy, and required customer
+fields.
+
+Phase 4 - Integrate the frontend
+
+Objective/files: After selecting the canonical frontend, add frontend/lib/api.js
+and update the dashboard, low-stock, repeat-order, analytics, and reports pages
+under that app tree.
+
+Expected outcome/tests: Pages show API data and explicit errors rather than
+fabricated success/sample results. Test auth, loading, empty, and failure
+states.
+
+Dependencies: Shubhra and Harsha to agree on canonical app, API contract, and
+token handling.
+
+Phase 5 - Evaluate AI-assisted recommendations
+
+Objective/files: Only after historical order data is reliable, prototype
+advisory demand/reorder recommendations.
+
+Expected outcome/tests: Measure recommendation quality; require normal
+business validation for resulting actions. Test sparse/anomalous data and
+ensure recommendations cannot mutate inventory or confirm orders.
+
+Dependencies: Bhavya, Harsha for data quality, Haripriya for evaluation.
+
+
+J. FINAL RECOMMENDATIONS
+------------------------
+
+1. Do not begin with an AI model. The immediate gaps are rule enforcement,
+   concurrency safety, idempotency, durable workflow execution, and frontend
+   integration.
+2. Align with the team before implementation. Select one Next.js tree and
+   agree on business rules, API/auth contract, and MongoDB transaction
+   deployment.
+3. Harden order and stock operations first. Reliable reservation, dispatch,
+   cancellation, and return behavior must precede automation that can amplify
+   business-logic errors.
+4. Use durable, observable event processing. Record event state and attempts;
+   design retries and replay instead of relying on in-memory timers or a
+   best-effort request callback.
+5. Keep notifications and AI recommendations downstream and constrained.
+   Notification failure must not corrupt order state; AI suggestions must not
+   bypass business validation or directly alter stock.
+6. Treat the frontend as disconnected until proven otherwise. Its current
+   pages are demos; the backend endpoints do not make displayed data live.
+
+Audit status: Complete. Implementation has not started.
